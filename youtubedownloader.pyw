@@ -1,11 +1,25 @@
-from PyQt5.QtWidgets import QApplication, QMainWindow, QMessageBox
+from PyQt5.QtWidgets import QApplication, QMainWindow, QMessageBox, QLabel
 from PyQt5.QtGui import QPixmap
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QThread
 from yt_dlp import YoutubeDL
 from youtubedownloader_ui import Ui_MainWindow
 import sys, requests, qtmodern.styles
 
 API_KEY = "YOUR_API_KEY" # gotta be a youtube data api v3
+
+class DownloadThread(QThread):
+    def __init__(self, ydl_opts, videoid):
+        super().__init__()
+        self.ydl_opts = ydl_opts
+        self.videoid = videoid
+        self.error = None
+
+    def run(self):
+        self.ydl_opts["color"] = "never" # or else the error message has color codes in it
+        try:
+            YoutubeDL(self.ydl_opts).download([f"https://www.youtube.com/watch?v={self.videoid}"])
+        except Exception as e:
+            self.error = str(e)
 
 class DownloaderWindow(QMainWindow, Ui_MainWindow):
     def __init__(self):
@@ -21,11 +35,14 @@ class DownloaderWindow(QMainWindow, Ui_MainWindow):
         self.audio_menu_subaction_list = [self.u.action_mp3, self.u.action_opus]
         self.video_audio_menu_subaction_list = [self.u.action_mp4_2, self.u.action_webm_2]
         self.video_ids = []
+        self.download_thread = None
         self.setupui()
 
     def setupui(self):
         for button in self.label_buttons:
             button.hide()
+        self.status_label = QLabel()
+        self.u.statusbar.addWidget(self.status_label)
         self.u.searchbutton.pressed.connect(self.search_videos)
         self.u.thumbnail1download.pressed.connect(self.download_video)
         self.u.thumbnail2download.pressed.connect(self.download_video)
@@ -44,11 +61,15 @@ class DownloaderWindow(QMainWindow, Ui_MainWindow):
 
     def search_videos(self):
         self.query = self.u.searchbar.text()
-        url = f"https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=4&q={self.query}&key={API_KEY}"
+        url = "https://www.googleapis.com/youtube/v3/search"
+        params = {"part": "snippet", "type": "video", "maxResults": 4, "q": self.query, "key": API_KEY}
         try:
-            self.response = requests.get(url).json()
+            self.response = requests.get(url, params=params, timeout=5).json()
         except:
             QMessageBox.warning(self, "Error", "Couldnt get response")
+            return
+        if "error" in self.response:
+            QMessageBox.warning(self, "Error", self.response["error"]["message"])
             return
         self.videos = []
         for item in self.response.get("items", []):
@@ -60,7 +81,11 @@ class DownloaderWindow(QMainWindow, Ui_MainWindow):
 
     def display_videos(self, videos):
         self.video_ids = []
-        for label, label_text, video in zip(self.labels, self.label_texts, videos):
+        for label, label_text, button in zip(self.labels, self.label_texts, self.label_buttons):
+            label.clear()
+            label_text.clear()
+            button.hide()
+        for label, label_text, button, video in zip(self.labels, self.label_texts, self.label_buttons, videos):
             vid_id, title, thumb_url = video
             try:
                 self.r = requests.get(thumb_url, timeout=5)
@@ -71,7 +96,6 @@ class DownloaderWindow(QMainWindow, Ui_MainWindow):
                 label.setText("No image")
             self.video_ids.append(vid_id)
             label_text.setText(title)
-        for button in self.label_buttons:
             button.show()
     
     def download_video(self):
@@ -118,7 +142,12 @@ class DownloaderWindow(QMainWindow, Ui_MainWindow):
                     ydl_opts["merge_output_format"] = subaction.text().split(".")[1]
         
         def download(videoid):
-            YoutubeDL(ydl_opts).download([f"https://www.youtube.com/watch?v={videoid}"])
+            for button in self.label_buttons:
+                button.setEnabled(False)
+            self.status_label.setText("Downloading..")
+            self.download_thread = DownloadThread(ydl_opts, videoid)
+            self.download_thread.finished.connect(self.download_finished)
+            self.download_thread.start()
   
         self.sender_button = self.sender()
         if self.sender_button == self.u.thumbnail1download:
@@ -129,9 +158,19 @@ class DownloaderWindow(QMainWindow, Ui_MainWindow):
             download(self.video_ids[2])
         else:
             download(self.video_ids[3])
-    
+
+    def download_finished(self):
+        for button in self.label_buttons:
+            button.setEnabled(True)
+        if self.download_thread.error:
+            self.status_label.setText("Download failed")
+            QMessageBox.warning(self, "Error", self.download_thread.error)
+        else:
+            self.status_label.setText("Download finished")
+
     def keep_action_and_menu_in_check(self):
         self.sender_action_file = self.sender()
+        self.sender_action_file.setChecked(True) # clicking the selected one shouldnt unselect it
         self.nonsender_index_numbers = []
         self.all_index_numbers = []
         for index, file_action in enumerate(self.file_action_list):  
@@ -155,6 +194,14 @@ class DownloaderWindow(QMainWindow, Ui_MainWindow):
                         action.setChecked(True)
                     else:
                         action.setChecked(False)
+
+    def closeEvent(self, event):
+        if self.download_thread is not None and self.download_thread.isRunning():
+            answer = QMessageBox.question(self, "Quit", "A download is still running, quit anyway?")
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+        super().closeEvent(event)
 
 app = QApplication(sys.argv)
 qtmodern.styles.dark(app)

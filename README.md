@@ -1,6 +1,6 @@
 # YouTube Downloader 
 
-this is a simple youtube downloader i made with yt-dlp (the app freezes while downloading so wait a bit)
+this is a simple youtube downloader i made with yt-dlp
 
 ## Dependencies
 ```bash
