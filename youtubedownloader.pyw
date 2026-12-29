@@ -3,6 +3,7 @@ from PyQt5.QtGui import QPixmap
 from PyQt5.QtCore import Qt, QThread
 from yt_dlp import YoutubeDL
 from youtubedownloader_ui import Ui_MainWindow
+from html import unescape
 import sys, requests, qtmodern.styles
 
 API_KEY = "YOUR_API_KEY" # gotta be a youtube data api v3
@@ -74,7 +75,7 @@ class DownloaderWindow(QMainWindow, Ui_MainWindow):
         self.videos = []
         for item in self.response.get("items", []):
             vid_id = item["id"]["videoId"]
-            title = item["snippet"]["title"]
+            title = unescape(item["snippet"]["title"]) # youtube sends & as &amp;
             thumb_url = item["snippet"]["thumbnails"]["medium"]["url"]
             self.videos.append((vid_id, title, thumb_url))
         self.display_videos(self.videos)
