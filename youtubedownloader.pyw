@@ -4,9 +4,16 @@ from PyQt5.QtCore import Qt, QThread
 from yt_dlp import YoutubeDL
 from youtubedownloader_ui import Ui_MainWindow
 from html import unescape
-import sys, requests, qtmodern.styles
+import sys, os, requests, qtmodern.styles
 
-API_KEY = "YOUR_API_KEY" # gotta be a youtube data api v3
+KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_key.txt") # gotta be a youtube data api v3 key
+
+def get_api_key():
+    try:
+        with open(KEY_FILE, "r", encoding="utf-8-sig") as f:
+            return f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
 
 class DownloadThread(QThread):
     def __init__(self, ydl_opts, videoid):
@@ -61,9 +68,13 @@ class DownloaderWindow(QMainWindow, Ui_MainWindow):
     
 
     def search_videos(self):
+        api_key = get_api_key()
+        if api_key == "":
+            QMessageBox.warning(self, "Error", "Couldnt find an API key, put yours in api_key.txt next to the app")
+            return
         self.query = self.u.searchbar.text()
         url = "https://www.googleapis.com/youtube/v3/search"
-        params = {"part": "snippet", "type": "video", "maxResults": 4, "q": self.query, "key": API_KEY}
+        params = {"part": "snippet", "type": "video", "maxResults": 4, "q": self.query, "key": api_key}
         try:
             self.response = requests.get(url, params=params, timeout=5).json()
         except:
